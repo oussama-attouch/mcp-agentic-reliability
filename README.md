@@ -155,6 +155,9 @@ docker compose up --build        # UI http://localhost:8080, API :8001, MCP :800
 ```
 
 Services are health-checked and ordered: `mcp-server` (healthy) → `router` → `frontend`.
+Host ports are parameters (`MCP_PORT`, `API_PORT`, `FRONTEND_PORT`), so a busy 8080 is a
+one-line fix: `FRONTEND_PORT=8081 docker compose up -d`.
+
 The compose file sets `MCP_ALLOWED_HOSTS=mcp-server,...` because the router reaches the data
 plane at `http://mcp-server:8000` and the server's DNS-rebinding guard validates the `Host`
 header — without it the first `tools/call` would return `421`.
@@ -221,6 +224,7 @@ header — without it the first `tools/call` would return `421`.
 | 3 — scorer | `python -m evaluation.runner --selftest` | 14/14 |
 | 3 — frontend | `npm run build` (`tsc --noEmit` + Vite) | clean |
 | 3 — evaluation | perfect scripted model / one-tool model | 30/30 (1.0) / 2/30 (0.067) |
+| Docker | `docker compose up --build` → all 3 healthy, `/api/health` sees 4 MCP tools, SSE through nginx | verified |
 
 Run them yourself (no API key needed for the router suites):
 

@@ -26,7 +26,7 @@ services:
       MCP_OTEL_ENABLED: "0"
       MCP_LOG_LEVEL: "INFO"
     ports:
-      - "8000:8000"
+      - "${MCP_PORT:-8000}:8000"
     restart: unless-stopped
 
   router:
@@ -47,7 +47,7 @@ services:
       ROUTER_CORS_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080"
       ROUTER_LOG_LEVEL: "INFO"
     ports:
-      - "8001:8001"
+      - "${API_PORT:-8001}:8001"
     depends_on:
       mcp-server:
         condition: service_healthy
@@ -59,7 +59,7 @@ services:
       dockerfile: frontend/Dockerfile
     image: mcp-agentic-reliability/frontend:0.3.0
     ports:
-      - "8080:80"
+      - "${FRONTEND_PORT:-8080}:80"
     depends_on:
       - router
     restart: unless-stopped
