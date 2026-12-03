@@ -36,8 +36,10 @@ services:
     image: mcp-agentic-reliability/router:0.3.0
     environment:
       ROUTER_MCP_URL: "http://mcp-server:8000/mcp"
-      ROUTER_PROVIDER: "${ROUTER_PROVIDER:-openai}"
-      ROUTER_MODEL: "${ROUTER_MODEL:-gpt-4o-mini}"
+      ROUTER_PROVIDER: "${ROUTER_PROVIDER:-deepseek}"
+      ROUTER_MODEL: "${ROUTER_MODEL:-deepseek-chat}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      # Optional alternative providers (ROUTER_PROVIDER=openai|anthropic)
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
       ROUTER_MAX_RETRIES: "${ROUTER_MAX_RETRIES:-3}"

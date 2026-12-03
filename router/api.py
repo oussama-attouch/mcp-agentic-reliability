@@ -35,6 +35,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+# `uvicorn api:app` does not read .env by itself; load it before the app (and
+# therefore RouterSettings) is constructed. Real environment variables win.
+from dotenv import load_dotenv
+
+load_dotenv(override=False)
+
 # Monorepo bootstrap: this service is started from <repo>/router, while the
 # evaluation harness lives in the sibling <repo>/evaluation package.
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -115,11 +121,23 @@ class Runtime:
         return self.graph is not None and self.mcp_connected
 
     async def start(self) -> None:
-        """Best-effort warm-up: the dashboard must still load if either side is down."""
+        """Best-effort warm-up: the dashboard must still load if either side is down.
+
+        The graph (and therefore the LLM client) is built eagerly so ``/api/health``
+        immediately reports ``llm.ready``. Constructing the client does not call the
+        provider, so a bad key still surfaces on the first request, not here.
+        """
         try:
             await self.ensure_tools()
         except MCPConnectionError as exc:
             logger.error("MCP unavailable at startup: %s", exc)
+            return
+        try:
+            await self.ensure_graph()
+        except ConfigurationError as exc:
+            logger.warning("LLM not configured: %s", exc)
+        except MCPConnectionError as exc:
+            logger.error("MCP unavailable while building the graph: %s", exc)
 
     async def stop(self) -> None:
         await self._client.close()

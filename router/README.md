@@ -69,7 +69,7 @@ cd mcp-agentic-reliability/router
 #   python -m venv .venv ; .\.venv\Scripts\Activate.ps1
 
 python -m pip install -r requirements.txt
-Copy-Item .env.example .env              # then edit .env and set OPENAI_API_KEY
+Copy-Item .env.example .env              # then edit .env and set DEEPSEEK_API_KEY
 
 # connectivity smoke test - no API key required
 python main.py --list-tools
@@ -173,9 +173,9 @@ that enum — never on message text.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ROUTER_PROVIDER` | `openai` | `openai` or `anthropic` (the latter needs `pip install langchain-anthropic`) |
-| `ROUTER_MODEL` | `gpt-4o-mini` | any model with structured-output support |
-| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | — | required for the selected provider |
+| `ROUTER_PROVIDER` | `deepseek` | `deepseek` (default), `openai` or `anthropic` (the latter need their packages) |
+| `ROUTER_MODEL` | `deepseek-chat` | any model with function-calling support |
+| `DEEPSEEK_API_KEY` (or `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) | — | required for the selected provider |
 | `ROUTER_MCP_URL` | `http://127.0.0.1:8000/mcp` | Phase 1 endpoint |
 | `ROUTER_MAX_RETRIES` | `3` | LLM self-correction budget (initial attempt + 3 retries) |
 | `ROUTER_RECURSION_LIMIT` | `24` | LangGraph structural backstop |

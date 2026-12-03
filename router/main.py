@@ -38,7 +38,13 @@ from state import ToolSpec
 logger = logging.getLogger("router.main")
 
 DEFAULT_MCP_URL: Final[str] = "http://127.0.0.1:8000/mcp"
-DEFAULT_MODEL: Final[str] = "gpt-4o-mini"
+#: DeepSeek is the default provider; the others remain available but optional.
+DEFAULT_PROVIDER: Final[str] = "deepseek"
+DEFAULT_MODELS: Final[dict[str, str]] = {
+    "deepseek": "deepseek-chat",          # DeepSeek V3 - strong function calling
+    "openai": "gpt-4o-mini",
+    "anthropic": "claude-3-5-sonnet-latest",
+}
 #: Assistant turns kept as context for follow-up questions.
 MAX_SESSION_HISTORY: Final[int] = 8
 
@@ -80,16 +86,17 @@ class RouterSettings:
         if not mcp_url.startswith(("http://", "https://")):
             raise ConfigurationError(f"ROUTER_MCP_URL must be an http(s) URL (got {mcp_url!r}).")
 
-        provider = os.getenv("ROUTER_PROVIDER", "openai").strip().lower()
-        if provider not in {"openai", "anthropic"}:
+        provider = os.getenv("ROUTER_PROVIDER", DEFAULT_PROVIDER).strip().lower()
+        if provider not in DEFAULT_MODELS:
             raise ConfigurationError(
-                f"ROUTER_PROVIDER must be 'openai' or 'anthropic' (got {provider!r})."
+                f"ROUTER_PROVIDER must be one of {sorted(DEFAULT_MODELS)} (got {provider!r})."
             )
+        default_model = DEFAULT_MODELS[provider]
 
         return cls(
             mcp_url=mcp_url,
             provider=provider,
-            model=os.getenv("ROUTER_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
+            model=os.getenv("ROUTER_MODEL", default_model).strip() or default_model,
             max_retries=_env_int("ROUTER_MAX_RETRIES", 3, minimum=0),
             recursion_limit=_env_int("ROUTER_RECURSION_LIMIT", DEFAULT_RECURSION_LIMIT, minimum=4),
             verbose=verbose,
@@ -104,7 +111,33 @@ def build_chat_model(settings: RouterSettings) -> Any:
 
     ``temperature=0`` and a bounded retry budget keep the one probabilistic step
     as reproducible and as cheap-to-fail as the provider allows.
+
+    DeepSeek is the default provider. ``ChatDeepSeek`` is an OpenAI-compatible
+    ``BaseChatOpenAI`` subclass, so ``with_structured_output(..., include_raw=True)``
+    resolves to function calling and still exposes ``usage_metadata`` for the
+    control panel's budget meter.
     """
+    if settings.provider == "deepseek":
+        if not os.getenv("DEEPSEEK_API_KEY"):
+            raise ConfigurationError(
+                "DEEPSEEK_API_KEY is not set. Copy router/.env.example to router/.env and add "
+                "your key, or export DEEPSEEK_API_KEY before running."
+            )
+        try:
+            from langchain_deepseek import ChatDeepSeek
+        except ModuleNotFoundError as exc:
+            raise ConfigurationError(
+                "ROUTER_PROVIDER=deepseek requires langchain-deepseek: "
+                "`python -m pip install langchain-deepseek`."
+            ) from exc
+
+        return ChatDeepSeek(
+            model=settings.model,          # alias of model_name, e.g. deepseek-chat
+            temperature=0,                 # deterministic routing
+            timeout=60,
+            max_retries=2,
+        )
+
     if settings.provider == "openai":
         if not os.getenv("OPENAI_API_KEY"):
             raise ConfigurationError(

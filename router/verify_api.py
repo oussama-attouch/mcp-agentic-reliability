@@ -158,7 +158,9 @@ def build_settings() -> RouterSettings:
 
 
 async def main() -> int:
-    os.environ.setdefault("ROUTER_TOKEN_BUDGET", "50000")
+    # Force the harness budget: router/.env (loaded by api.py) may set a different
+    # value, and these assertions must not depend on a developer's local .env.
+    os.environ["ROUTER_TOKEN_BUDGET"] = "50000"
     reporter = Reporter()
 
     chat_llm = PromptRoutedLLM(

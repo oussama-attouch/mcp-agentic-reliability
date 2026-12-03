@@ -9,8 +9,13 @@ langgraph==1.2.25
 # The `langchain` meta-package is required by the Phase 2 spec. The code itself
 # imports langchain-core (messages, Runnable) rather than langchain proper.
 langchain==1.5.2
-langchain-openai==1.8.5
 python-dotenv==1.2.4
+
+# Default LLM provider (Phase 2 intent classifier). ChatDeepSeek is an
+# OpenAI-compatible BaseChatOpenAI subclass, so structured output resolves to
+# function calling and usage_metadata feeds the control panel's budget meter.
+# langchain-openai arrives as a transitive dependency of this package.
+langchain-deepseek==1.2.1
 
 # Phase 3 control-panel API (api.py). Pinned to the same versions as the Phase 1
 # server so both services resolve one Starlette/pydantic stack.
@@ -27,7 +32,10 @@ mcp==1.30.0
 # direct import and a breaking minor bump would break the router.
 langchain-core==1.8.5
 
-# Optional alternative provider (Anthropic). Not installed by default - the
-# router resolves it lazily and fails with an actionable message if selected
-# without the package:
-#     python -m pip install langchain-anthropic
+# ---------------------------------------------------------------------------
+# Optional alternative providers. Not pinned/installed by default - the router
+# resolves them lazily and fails with an actionable message if selected without
+# the package:
+#     ROUTER_PROVIDER=openai     -> python -m pip install "langchain-openai==1.8.5"
+#     ROUTER_PROVIDER=anthropic  -> python -m pip install langchain-anthropic
+# ---------------------------------------------------------------------------

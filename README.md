@@ -129,7 +129,7 @@ cd mcp-agentic-reliability
 .\.venv\Scripts\Activate.ps1
 cd router
 python -m pip install -r requirements.txt
-Copy-Item .env.example .env      # then set OPENAI_API_KEY (or ANTHROPIC_API_KEY)
+Copy-Item .env.example .env      # then set DEEPSEEK_API_KEY
 uvicorn api:app --host 127.0.0.1 --port 8001
 ```
 
@@ -150,7 +150,7 @@ trajectory, then click **Run Golden Set** for accuracy + confusion matrix.
 
 ```bash
 cd mcp-agentic-reliability
-cp .env.example .env             # add OPENAI_API_KEY
+cp .env.example .env             # add DEEPSEEK_API_KEY
 docker compose up --build        # UI http://localhost:8080, API :8001, MCP :8000
 ```
 
@@ -251,7 +251,7 @@ cd frontend && npm run build
 | mcp-server | `MCP_ALLOWED_HOSTS` | `127.0.0.1,localhost,::1` | accepted `Host` headers (add container DNS names) |
 | mcp-server | `MCP_OTEL_ENABLED` | `false` | emit spans to stdout |
 | router | `ROUTER_MCP_URL` | `http://127.0.0.1:8000/mcp` | data-plane endpoint |
-| router | `ROUTER_PROVIDER` / `ROUTER_MODEL` | `openai` / `gpt-4o-mini` | LLM (`anthropic` supported, needs `langchain-anthropic`) |
+| router | `ROUTER_PROVIDER` / `ROUTER_MODEL` | `deepseek` / `deepseek-chat` | LLM provider (`openai` / `anthropic` optional, need their packages) |
 | router | `ROUTER_MAX_RETRIES` | `3` | self-correction budget per turn |
 | router | `ROUTER_TOKEN_BUDGET` | `60000` | dashboard budget meter cap |
 | router | `ROUTER_CORS_ORIGINS` | Vite origins | extra allowed browser origins |
