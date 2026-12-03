@@ -1,0 +1,33 @@
+# ===========================================================================
+# Agentic Reliability System - Phase 2 (deterministic tool router / control plane)
+#
+# Verified on CPython 3.13.1 (targets Python >= 3.11).
+# Install from the router/ directory:
+#     python -m pip install -r requirements.txt
+# ===========================================================================
+langgraph==1.2.25
+# The `langchain` meta-package is required by the Phase 2 spec. The code itself
+# imports langchain-core (messages, Runnable) rather than langchain proper.
+langchain==1.5.2
+langchain-openai==1.8.5
+python-dotenv==1.2.4
+
+# Phase 3 control-panel API (api.py). Pinned to the same versions as the Phase 1
+# server so both services resolve one Starlette/pydantic stack.
+fastapi==0.165.0
+uvicorn==0.55.0
+
+# Imported directly by mcp_client.py (messages, text content, McpError).
+# Pinned to the exact version the Phase 1 server runs so client/server agree on
+# the protocol revision (mcp 2.x renames McpError -> MCPError, tools -> MCPServer).
+mcp==1.30.0
+
+# Imported directly by state.py, nodes.py and graph.py (TypedDict state, messages,
+# Runnable typing). Pinned even though it is also transitive, because it is a
+# direct import and a breaking minor bump would break the router.
+langchain-core==1.8.5
+
+# Optional alternative provider (Anthropic). Not installed by default - the
+# router resolves it lazily and fails with an actionable message if selected
+# without the package:
+#     python -m pip install langchain-anthropic

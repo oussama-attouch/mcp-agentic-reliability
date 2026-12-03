@@ -1,0 +1,28 @@
+# ===========================================================================
+# Agentic Reliability System - Phase 1 (MCP data plane)
+# Exact pins. Install with:  python -m pip install -r requirements.txt
+#
+# Verified on CPython 3.13.1 / Windows 11. Source targets Python >= 3.11.
+# ===========================================================================
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+duckdb==2.0.1
+fastapi-mcp==0.4.0
+opentelemetry-api==1.45.3
+opentelemetry-sdk==1.45.3
+
+# Directly imported by server.py and test_client.py (protocol layer).
+# Pinned explicitly because fastapi-mcp only asks for mcp>=1.12.0, while the
+# mcp 2.x line renamed FastMCP -> MCPServer and McpError -> MCPError (breaking).
+mcp==1.30.0
+
+# NOTE ON fastapi-mcp
+# -------------------
+# fastapi-mcp is pinned here per the Phase-1 specification. The MCP tool surface
+# itself is built on the official `mcp` SDK (explicitly allowed by the spec:
+# "fastapi-mcp (or the official mcp Python SDK)") because fastapi-mcp derives
+# tools from OpenAPI and turns any tool failure into an `isError: true` text
+# result -- it has no way to emit the structured JSON-RPC error codes this
+# system requires (-32002 rate limit, -32603 internal, ...).
+# See "Why the official SDK instead of fastapi-mcp" in README.md.

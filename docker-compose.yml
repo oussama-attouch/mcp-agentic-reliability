@@ -1,0 +1,65 @@
+# Agentic Reliability System - full stack in one command
+#
+#   cp .env.example .env        # add OPENAI_API_KEY (or ANTHROPIC_API_KEY)
+#   docker compose up --build   # UI on http://localhost:8080
+#
+# Services:
+#   mcp-server :8000  Phase 1, read-only DuckDB tools over MCP Streamable HTTP
+#   router     :8001  Phase 2 LangGraph router + Phase 3 control-plane API
+#   frontend   :8080  React control panel (nginx, proxies /api -> router)
+name: mcp-agentic-reliability
+
+services:
+  mcp-server:
+    build:
+      context: .
+      dockerfile: mcp-server/Dockerfile
+    image: mcp-agentic-reliability/mcp-server:0.1.0
+    environment:
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8000"
+      # CRITICAL: the router reaches this container as http://mcp-server:8000,
+      # so "mcp-server" must be an allowed Host header (DNS-rebinding guard).
+      MCP_ALLOWED_HOSTS: "mcp-server,localhost,127.0.0.1"
+      MCP_RATE_LIMIT_PER_MINUTE: "${MCP_RATE_LIMIT_PER_MINUTE:-120}"
+      MCP_QUERY_TIMEOUT_SECONDS: "5"
+      MCP_OTEL_ENABLED: "0"
+      MCP_LOG_LEVEL: "INFO"
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  router:
+    build:
+      context: .
+      dockerfile: router/Dockerfile
+    image: mcp-agentic-reliability/router:0.3.0
+    environment:
+      ROUTER_MCP_URL: "http://mcp-server:8000/mcp"
+      ROUTER_PROVIDER: "${ROUTER_PROVIDER:-openai}"
+      ROUTER_MODEL: "${ROUTER_MODEL:-gpt-4o-mini}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      ROUTER_MAX_RETRIES: "${ROUTER_MAX_RETRIES:-3}"
+      ROUTER_TOKEN_BUDGET: "${ROUTER_TOKEN_BUDGET:-60000}"
+      # Allowed browser origins for direct API use (the dashboard is same-origin
+      # through nginx, so this is only needed for a local Vite dev server).
+      ROUTER_CORS_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080"
+      ROUTER_LOG_LEVEL: "INFO"
+    ports:
+      - "8001:8001"
+    depends_on:
+      mcp-server:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: mcp-agentic-reliability/frontend:0.3.0
+    ports:
+      - "8080:80"
+    depends_on:
+      - router
+    restart: unless-stopped

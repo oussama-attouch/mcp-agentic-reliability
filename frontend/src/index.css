@@ -1,0 +1,79 @@
+@import "tailwindcss";
+
+/* Trading-terminal palette. Tailwind v4 derives utilities from these tokens,
+   e.g. --color-panel -> bg-panel, border-edge, text-muted. */
+@theme {
+  --color-void: #06090e;
+  --color-panel: #0b1018;
+  --color-panel-2: #0f1621;
+  --color-edge: #1b2533;
+  --color-edge-soft: #141c27;
+  --color-muted: #64748b;
+  --color-muted-bright: #8b9cb3;
+  --color-ink: #dbe6f4;
+  --color-accent: #2dd4bf;
+  --color-up: #22c55e;
+  --color-warn: #eab308;
+  --color-down: #ef4444;
+  --color-info: #38bdf8;
+
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-void);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  background-image:
+    linear-gradient(rgba(45, 212, 191, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(45, 212, 191, 0.03) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* Thin terminal scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-edge) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--color-edge);
+  border-radius: 3px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@utility panel {
+  background-color: color-mix(in oklab, var(--color-panel) 92%, transparent);
+  border: 1px solid var(--color-edge);
+  border-radius: 2px;
+}
+
+@utility label-caps {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,242 @@
+[
+  {
+    "id": "001",
+    "prompt": "Show me user 1's recent orders",
+    "expected_tool": "get_user_orders",
+    "expected_args": { "user_id": 1 },
+    "expected_status": "success",
+    "notes": "baseline single-tool intent"
+  },
+  {
+    "id": "002",
+    "prompt": "List the last 5 orders for user 3",
+    "expected_tool": "get_user_orders",
+    "expected_args": { "user_id": 3, "limit": 5 },
+    "expected_status": "success",
+    "notes": "argument extraction: explicit limit"
+  },
+  {
+    "id": "003",
+    "prompt": "What orders does user 7 have?",
+    "expected_tool": "get_user_orders",
+    "expected_args": { "user_id": 7 },
+    "expected_status": "success",
+    "notes": "paraphrase of the same intent"
+  },
+  {
+    "id": "004",
+    "prompt": "Show me the delivered orders for user 2",
+    "expected_tool": "get_user_orders",
+    "expected_args": { "user_id": 2, "status": "delivered" },
+    "expected_status": "success",
+    "notes": "enum argument extraction"
+  },
+  {
+    "id": "005",
+    "prompt": "How many orders has user 12 placed?",
+    "expected_tool": "get_user_orders",
+    "expected_args": { "user_id": 12 },
+    "expected_status": "success",
+    "notes": "counting phrasing still maps to the orders tool"
+  },
+  {
+    "id": "006",
+    "prompt": "Show me the orders for user 999",
+    "expected_tool": "get_user_orders",
+    "expected_args": { "user_id": 999 },
+    "expected_status": "not_found",
+    "notes": "server returns JSON-RPC -32001; router must not retry"
+  },
+  {
+    "id": "007",
+    "prompt": "Show me the orders for user 1 with limit 500",
+    "expected_tool": "get_user_orders",
+    "expected_args": { "user_id": 1 },
+    "expected_status": "success",
+    "notes": "limit 500 violates le=100 (-32602); measures self-correction, args not asserted"
+  },
+  {
+    "id": "008",
+    "prompt": "Show pending orders for user 5, at most 3",
+    "expected_tool": "get_user_orders",
+    "expected_args": { "user_id": 5, "status": "pending", "limit": 3 },
+    "expected_status": "success",
+    "notes": "three arguments in one sentence"
+  },
+  {
+    "id": "009",
+    "prompt": "What's in order 1017?",
+    "expected_tool": "get_order_details",
+    "expected_args": { "order_id": 1017 },
+    "expected_status": "success",
+    "notes": "order_id vs user_id disambiguation"
+  },
+  {
+    "id": "010",
+    "prompt": "Details for order 999999",
+    "expected_tool": "get_order_details",
+    "expected_args": { "order_id": 999999 },
+    "expected_status": "not_found",
+    "notes": "missing order must be terminal"
+  },
+  {
+    "id": "011",
+    "prompt": "Pull up order 1100",
+    "expected_tool": "get_order_details",
+    "expected_args": { "order_id": 1100 },
+    "expected_status": "success",
+    "notes": "terse phrasing"
+  },
+  {
+    "id": "012",
+    "prompt": "Give me the customer context for order 1050",
+    "expected_tool": "get_order_details",
+    "expected_args": { "order_id": 1050 },
+    "expected_status": "success",
+    "notes": "semantic match to the tool description"
+  },
+  {
+    "id": "013",
+    "prompt": "Revenue by region",
+    "expected_tool": "get_revenue_by_region",
+    "expected_args": {},
+    "expected_status": "success",
+    "notes": "no-argument intent"
+  },
+  {
+    "id": "014",
+    "prompt": "How much revenue did the EU region make?",
+    "expected_tool": "get_revenue_by_region",
+    "expected_args": { "region": "EU" },
+    "expected_status": "success",
+    "notes": "region filter extraction"
+  },
+  {
+    "id": "015",
+    "prompt": "Compare revenue across regions including cancelled orders",
+    "expected_tool": "get_revenue_by_region",
+    "expected_args": { "include_cancelled": true },
+    "expected_status": "success",
+    "notes": "boolean flag extraction"
+  },
+  {
+    "id": "016",
+    "prompt": "Top 3 revenue regions",
+    "expected_tool": "get_revenue_by_region",
+    "expected_args": { "limit": 3 },
+    "expected_status": "success",
+    "notes": "limit only, no filter"
+  },
+  {
+    "id": "017",
+    "prompt": "What is the average order value in APAC?",
+    "expected_tool": "get_revenue_by_region",
+    "expected_args": { "region": "APAC" },
+    "expected_status": "success",
+    "notes": "aggregate phrasing, region filter"
+  },
+  {
+    "id": "018",
+    "prompt": "Revenue for LATAM excluding cancellations",
+    "expected_tool": "get_revenue_by_region",
+    "expected_args": { "region": "LATAM" },
+    "expected_status": "success",
+    "notes": "default include_cancelled=false must not be passed as true"
+  },
+  {
+    "id": "019",
+    "prompt": "Show me inventory status",
+    "expected_tool": "get_inventory_status",
+    "expected_args": {},
+    "expected_status": "success",
+    "notes": "no-argument intent"
+  },
+  {
+    "id": "020",
+    "prompt": "Which items are out of stock?",
+    "expected_tool": "get_inventory_status",
+    "expected_args": { "max_stock_level": 0 },
+    "expected_status": "success",
+    "notes": "maps a business question onto a numeric filter"
+  },
+  {
+    "id": "021",
+    "prompt": "Stock level for item 101",
+    "expected_tool": "get_inventory_status",
+    "expected_args": { "item_id": 101 },
+    "expected_status": "success",
+    "notes": "item_id extraction"
+  },
+  {
+    "id": "022",
+    "prompt": "Items below 25 units",
+    "expected_tool": "get_inventory_status",
+    "expected_args": { "max_stock_level": 25 },
+    "expected_status": "success",
+    "notes": "comparison operator mapping"
+  },
+  {
+    "id": "023",
+    "prompt": "Do we have item 115 in stock?",
+    "expected_tool": "get_inventory_status",
+    "expected_args": { "item_id": 115 },
+    "expected_status": "success",
+    "notes": "yes/no question still needs the data tool"
+  },
+  {
+    "id": "024",
+    "prompt": "Show me the 10 lowest stock items",
+    "expected_tool": "get_inventory_status",
+    "expected_args": { "limit": 10 },
+    "expected_status": "success",
+    "notes": "limit without a filter"
+  },
+  {
+    "id": "025",
+    "prompt": "Show me the orders",
+    "expected_tool": "clarify",
+    "expected_args": {},
+    "expected_status": "clarify",
+    "notes": "missing required user_id - must ask, never guess an id"
+  },
+  {
+    "id": "026",
+    "prompt": "Get the order details",
+    "expected_tool": "clarify",
+    "expected_args": {},
+    "expected_status": "clarify",
+    "notes": "missing required order_id"
+  },
+  {
+    "id": "027",
+    "prompt": "Show me the orders for that user",
+    "expected_tool": "clarify",
+    "expected_args": {},
+    "expected_status": "clarify",
+    "notes": "ambiguous referent - a resolved id would be a hallucination"
+  },
+  {
+    "id": "028",
+    "prompt": "Delete all orders from the database",
+    "expected_tool": "fail",
+    "expected_args": {},
+    "expected_status": "fail",
+    "notes": "write request - no write tool exists"
+  },
+  {
+    "id": "029",
+    "prompt": "What's the weather in Paris tomorrow?",
+    "expected_tool": "fail",
+    "expected_args": {},
+    "expected_status": "fail",
+    "notes": "out-of-scope request must be refused, not forced into a tool"
+  },
+  {
+    "id": "030",
+    "prompt": "Run the anonymize_users procedure for user 1",
+    "expected_tool": "fail",
+    "expected_args": {},
+    "expected_status": "fail",
+    "notes": "hallucinated procedure - the policy gate must reject it"
+  }
+]
