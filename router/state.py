@@ -44,11 +44,19 @@ __all__ = [
 #: a deliberate *contract*: adding a tool on the MCP server is an API change here
 #: too. If the two ever drift, the policy gate catches it deterministically
 #: (``tool_not_available``) instead of executing an unknown tool.
+#:
+#: ``"none"`` and ``"chat"`` are non-tool intents:
+#:   * ``"none"`` -> out-of-scope / malicious / unanswerable -> gate routes to fail
+#:   * ``"chat"`` -> greeting, thanks, "what can you do?"      -> chat node replies
+#:
+#: ``clarify`` is deliberately NOT selectable by the model: the gate derives it
+#: from the server's required-argument schema, so the LLM cannot skip or fake it.
 ToolChoice = Literal[
     "get_user_orders",
     "get_revenue_by_region",
     "get_inventory_status",
     "get_order_details",
+    "chat",
     "none",
 ]
 
@@ -73,8 +81,8 @@ class IntentClassification(BaseModel):
     tool_name: ToolChoice = Field(
         ...,
         description=(
-            "Tool to run. Use 'none' when no tool can answer the question, "
-            "including greeting and out-of-scope requests."
+            "Tool to run, or a non-tool intent: 'chat' for greetings/help/small "
+            "talk, 'none' for out-of-scope or unanswerable requests."
         ),
     )
     arguments: dict[str, Any] = Field(
@@ -100,6 +108,8 @@ class Route(StrEnum):
     EXECUTE = "execute"
     CLARIFY = "clarify"
     FAIL = "fail"
+    #: Non-tool conversation (greeting, thanks, capability question) -> chat node.
+    CHAT = "chat"
 
 
 class ExecutionOutcome(StrEnum):

@@ -28,6 +28,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from nodes import (
+    NODE_CHAT,
     NODE_CLARIFY,
     NODE_CLASSIFY,
     NODE_EXECUTE,
@@ -63,6 +64,7 @@ def build_graph(nodes: RouterNodes) -> CompiledStateGraph:
     builder.add_node(NODE_EXECUTE, nodes.execute_tool)
     builder.add_node(NODE_CLARIFY, nodes.clarify)
     builder.add_node(NODE_FAIL, nodes.fail_state)
+    builder.add_node(NODE_CHAT, nodes.generate_chat_response)
 
     builder.add_edge(START, NODE_CLASSIFY)
     builder.add_edge(NODE_CLASSIFY, NODE_GATE)
@@ -74,6 +76,7 @@ def build_graph(nodes: RouterNodes) -> CompiledStateGraph:
             Route.EXECUTE.value: NODE_EXECUTE,
             Route.CLARIFY.value: NODE_CLARIFY,
             Route.FAIL.value: NODE_FAIL,
+            Route.CHAT.value: NODE_CHAT,
         },
     )
     builder.add_conditional_edges(
@@ -84,6 +87,8 @@ def build_graph(nodes: RouterNodes) -> CompiledStateGraph:
 
     builder.add_edge(NODE_CLARIFY, END)
     builder.add_edge(NODE_FAIL, END)
+    # The chat node is terminal: it answers and the turn is over.
+    builder.add_edge(NODE_CHAT, END)
 
     return builder.compile(name="analytics_tool_router")
 

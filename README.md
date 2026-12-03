@@ -37,6 +37,7 @@ React UI → FastAPI → LangGraph → Policy Gate → MCP Server → DuckDB
 │            (LLM, structured  (pure Python, │                           │     │
 │             output — the      no LLM, no   │        ┌── done ─────────┘     │
 │             ONLY model call)  I/O)         ├─ clarify ─▶ END                │
+│                                            ├─ chat    ─▶ generate_chat ─▶ END│
 │                                            └─ fail    ─▶ END                │
 │                        ▲                                                   │
 │                        └──── retry (validation_error only, capped) ─────────┘
@@ -56,8 +57,12 @@ React UI → FastAPI → LangGraph → Policy Gate → MCP Server → DuckDB
 
 **Control flow is deterministic.** The model returns a constrained `IntentClassification`
 (`tool_name` is a `Literal`, `extra="forbid"`). From there: a pure policy gate decides
-`execute | clarify | fail`; only a `-32602` validation error may loop back, and the loop is
+`execute | clarify | chat | fail`; only a `-32602` validation error may loop back, and the loop is
 capped at 3 retries with LangGraph's `recursion_limit` as an independent backstop.
+
+`chat` covers greetings and capability questions ("hi", "what can you do?"): the LLM gets one
+free-form turn that can only describe the tools, while `clarify` and `fail` stay derived by the
+Python gate. So small talk is friendly without ever touching data or weakening the guardrails.
 
 ---
 

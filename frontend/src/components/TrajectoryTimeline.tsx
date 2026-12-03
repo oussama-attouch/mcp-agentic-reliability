@@ -44,7 +44,8 @@ function describeEvent(event: TrajectoryEvent): Badge {
       };
     case "policy_gate": {
       const decision = update.policy_decision ?? "unknown";
-      const tone: Tone = decision === "execute" ? "up" : decision === "clarify" ? "warn" : "down";
+      const tone: Tone =
+        decision === "execute" ? "up" : decision === "chat" ? "info" : decision === "clarify" ? "warn" : "down";
       return {
         label: `policy_decision: ${decision}`,
         tone,
@@ -71,6 +72,13 @@ function describeEvent(event: TrajectoryEvent): Badge {
     }
     case "clarify":
       return { label: "clarify", tone: "warn", detail: update.tool_result, meta: retries };
+    case "generate_chat_response":
+      return {
+        label: "chat",
+        tone: "info",
+        detail: update.tool_result,
+        meta: "conversational reply",
+      };
     case "fail_state":
       return { label: "fail_state", tone: "down", detail: update.error, meta: retries };
     case "error":

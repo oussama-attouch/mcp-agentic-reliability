@@ -19,6 +19,9 @@ from typing import Any
 
 import httpx
 
+# Import order matters: `api` performs the monorepo sys.path bootstrap that makes
+# the sibling `evaluation` package importable, so it must come first.
+# ruff: noqa: I001
 from api import create_app
 from evaluation.runner import load_golden_set
 from main import RouterSettings
@@ -57,6 +60,7 @@ class PromptRoutedLLM:
         self._contains_index: dict[str, int] = {}
         self._default = default or intent("none", {})
         self.calls = 0
+        self.chat_calls = 0
 
     @staticmethod
     def _next(script: list[IntentClassification], index: dict[str, int], key: str) -> IntentClassification:
@@ -96,6 +100,20 @@ class PromptRoutedLLM:
             return {"raw": raw, "parsed": parsed, "parsing_error": None}
 
         return RunnableLambda(_ainvoke)
+
+    async def ainvoke(self, _messages: Any) -> Any:
+        """Plain completion used by the chat responder."""
+        from langchain_core.messages import AIMessage
+
+        self.chat_calls += 1
+        return AIMessage(
+            content=(
+                "Hi! I'm the analytics assistant. I can run: "
+                "get_user_orders, get_revenue_by_region, get_inventory_status, "
+                "get_order_details. Try asking for a user's orders."
+            ),
+            usage_metadata={"input_tokens": 60, "output_tokens": 40, "total_tokens": 100},
+        )
 
 
 def oracle_script() -> dict[str, list[IntentClassification]]:
@@ -168,6 +186,8 @@ async def main() -> int:
             "limit 5": [intent("get_user_orders", {"user_id": 1, "limit": 5})],
             "user 999": [intent("get_user_orders", {"user_id": 999})],
             "some orders": [intent("get_user_orders", {"limit": 5})],
+            "what can you do": [intent("chat", {}, "capability question")],
+            "hi": [intent("chat", {}, "greeting")],
         }
     )
     app = create_app(lambda: chat_llm, settings=build_settings())
@@ -256,6 +276,38 @@ async def main() -> int:
                 and clarify["tool_calls"] == []
                 and clarify["state"]["missing_arguments"] == ["user_id"],
                 f"decision={gate['data']['update'].get('policy_decision')} missing={clarify['state']['missing_arguments']}",
+            )
+
+            # -- chat: greeting routes to the chat node --------------------
+            greeting = (await http.post("/api/chat", json={"message": "hi there"})).json()
+            nodes = [event["node"] for event in greeting["trajectory"]]
+            gate = next(event for event in greeting["trajectory"] if event["node"] == "policy_gate")
+            reporter.check(
+                "greeting routes policy_gate -> generate_chat_response (no tool node)",
+                gate["data"]["update"].get("policy_decision") == "chat"
+                and nodes == ["classify_intent", "policy_gate", "generate_chat_response"],
+                f"decision={gate['data']['update'].get('policy_decision')} nodes={nodes}",
+            )
+            reporter.check(
+                "chat reply is conversational, lists the tools and makes no tool call",
+                "get_user_orders" in greeting["message"]
+                and greeting["tool_calls"] == []
+                and greeting["state"]["execution_outcome"] == "success",
+                greeting["message"][:110],
+            )
+            reporter.check(
+                "chat tokens are billed to the budget meter",
+                greeting["usage"]["tokens_used"] == TOKENS_PER_CALL + 100,
+                f"tokens={greeting['usage']['tokens_used']}",
+            )
+
+            # -- chat: capability question --------------------------------
+            capability = (await http.post("/api/chat", json={"message": "what can you do?"})).json()
+            reporter.check(
+                "capability question also routes to chat",
+                capability["state"]["policy_decision"] == "chat"
+                and "get_revenue_by_region" in capability["message"],
+                f"decision={capability['state']['policy_decision']}",
             )
 
             # -- SSE stream ------------------------------------------------

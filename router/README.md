@@ -7,22 +7,27 @@ to a single, schema-constrained step.
 ```
                     ┌──────────────────┐
    user message ───▶│ classify_intent  │  LLM + with_structured_output(IntentClassification)
-                    └────────┬─────────┘  · the ONLY probabilistic node
+                    └────────┬─────────┘  · the ONLY probabilistic routing node
                              ▼
                     ┌──────────────────┐
                     │   policy_gate    │  pure Python: tool whitelist, retry cap,
-                    └──┬────┬──────┬───┘  required args, payload size. No LLM, no I/O.
-             execute   │    │    │  clarify / fail
-                       ▼    │    └──────────────────┐
-              ┌────────────────┐                    ▼
-              │  execute_tool  │◀── MCPClient ──▶ tools/call  (-32001 / -32602 / -32002)
-              └───┬────────┬───┘
-        retry     │        │  done
-       (only on   │        ▼
-      -32602)     │       END
-                  ▼
-          classify_intent        clarify ──▶ END        fail_state ──▶ END
+                    └─┬────┬─────┬───┬─┘  required args, payload size. No LLM, no I/O.
+           execute    │    │     │   │  chat
+                      ▼    │     │   └──────────────▶ generate_chat_response ──▶ END
+             ┌────────────────┐  │                   (greeting / "what can you do?")
+             │  execute_tool  │  │  clarify / fail
+             └───┬────────┬───┘  └──────────┬────────────────┐
+       retry     │        │  done           ▼                ▼
+      (only on   │        ▼            clarify ──▶ END   fail_state ──▶ END
+     -32602)     │       END
+                 ▼
+         classify_intent
 ```
+
+Non-tool intents: `chat` (greetings, thanks, capability questions) is answered
+conversationally; `none` (out of scope / malicious) fails closed with a refusal.
+`clarify` is never chosen by the model — the gate derives it from the server's
+required-argument schema.
 
 ---
 
@@ -137,7 +142,19 @@ stops the run (see branch D in `verify_router.py`).
 
 ---
 
-## 4. JSON-RPC → routing table
+## 4. Routing table
+
+### Classified intents → policy gate → node
+
+| Intent | Gate decision | Node | What the user sees |
+|---|---|---|---|
+| a detected tool, all required args | `execute` | `execute_tool` | tool JSON payload |
+| a detected tool, required arg missing | `clarify` (derived) | `clarify` | "I still need: user_id" |
+| `chat` | `chat` | `generate_chat_response` | friendly reply listing the tools |
+| `none` / unknown tool | `fail` | `fail_state` | scoped refusal |
+| `retry_count > ROUTER_MAX_RETRIES` | `fail` | `fail_state` | "I stopped after N attempts" |
+
+### MCP responses → routing
 
 | Server response | `ToolCallStatus` | Next step | Retry? |
 |---|---|---|---|
@@ -189,7 +206,7 @@ The CLI never crashes on a provider error — it prints a deterministic failure 
 
 | Check | Result |
 |---|---|
-| `verify_router.py` (policy gate, success, not_found, retry, cap, clarify, forged tool, classifier failure, recursion backstop) | 30/30 PASS |
+| `verify_router.py` (policy gate, success, not_found, retry, cap, clarify, chat, chat fallback, forged tool, classifier failure, recursion backstop) | 39/39 PASS |
 | `+ --rate-limit-url` (quota exhausted) | 33/33 PASS |
 | Retry cap behaviour | 4 tool calls, 5 classifier calls, then `fail` — intents remained unconsumed (the loop really stopped) |
 | `main.py --list-tools` without any API key | PASS, exit 0 |
@@ -287,7 +304,7 @@ so no CORS change is needed. To allow an extra origin anyway:
 * **Trajectory = real node updates.** `telemetry.run_graph_events` streams
   `stream_mode=["updates","values"]`; each timeline row renders the state delta the node
   actually returned. `policy_decision` is printed verbatim (`policy_decision: clarify`),
-  never inferred from the tool name. Badge colours: green success, yellow retry/clarify,
+  never inferred from the tool name. Badge colours: green success, yellow retry/clarify, blue chat,
   red not_found/fail.
 * **Tool inspector = observed calls.** `RecordingMCPClient` times and records every
   `tools/call` forwarded by the nodes (the MCP client itself is unmodified).
@@ -304,7 +321,7 @@ so no CORS change is needed. To allow an extra origin anyway:
 | Check | Result |
 |---|---|
 | `python -m evaluation.runner --selftest` | 14/14 PASS (scorer, matrix, loader) |
-| `python verify_api.py` (scripted LLM injected via `create_app(llm_factory=...)`) | 25/25 PASS |
+| `python verify_api.py` (scripted LLM injected via `create_app(llm_factory=...)`) | 29/29 PASS |
 | `/api/evaluate` with a perfect scripted model | 30/30, accuracy 1.0, diagonal confusion matrix |
 | `/api/evaluate` with a one-tool model | accuracy 0.067 — proves scoring is not vacuous |
 | `POST /api/chat` without a key | 503 + actionable message; `/api/tools` still 200 |

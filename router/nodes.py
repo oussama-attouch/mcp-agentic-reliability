@@ -39,11 +39,14 @@ from state import (
 logger = logging.getLogger("router.nodes")
 
 __all__ = [
+    "NODE_CHAT",
     "NODE_CLARIFY",
     "NODE_CLASSIFY",
     "NODE_EXECUTE",
     "NODE_FAIL",
     "NODE_GATE",
+    "ChatReply",
+    "ChatResponder",
     "IntentClassificationError",
     "IntentClassifier",
     "RouterNodes",
@@ -58,6 +61,7 @@ NODE_GATE: Final[str] = "policy_gate"
 NODE_EXECUTE: Final[str] = "execute_tool"
 NODE_CLARIFY: Final[str] = "clarify"
 NODE_FAIL: Final[str] = "fail_state"
+NODE_CHAT: Final[str] = "generate_chat_response"
 
 #: Hard cap on the argument payload an LLM may hand to a tool (abuse guard).
 MAX_ARGUMENT_BYTES: Final[int] = 2_048
@@ -88,20 +92,28 @@ class StructuredOutputLLM(Protocol):
 # Prompt construction
 # ---------------------------------------------------------------------------
 CLASSIFIER_SYSTEM_PROMPT: Final[str] = """You are the intent classifier of a \
-deterministic analytics router. You do not answer questions: you select ONE tool and \
+deterministic analytics router. You do not answer questions: you select ONE route and \
 its arguments, and a Python policy gate decides what happens next.
 
 Available tools (read live from the MCP server):
 {catalogue}
 
 Rules:
-1. Return exactly one `tool_name` from the list above, or "none".
-2. Use "none" for greetings, chit-chat, meta questions, or anything the tools cannot answer.
-3. Arguments must use the exact parameter names and types from the tool's schema.
-4. Omit every argument the user did not state. Never invent user ids, order ids or amounts.
-5. Pass user-supplied values through unchanged - do not clamp them. The server validates
+1. Return exactly one `tool_name` from the list above, "chat", or "none".
+2. Use "chat" for greetings ("hi", "hello", "thanks"), small talk, and questions about
+   your own capabilities ("what can you do?", "how do I use this?"). Do not pick a tool
+   for these.
+3. Use "none" for anything out of scope, unanswerable, or unsafe - e.g. weather, general
+   knowledge, or requests to delete/modify data that no tool supports. Never map those
+   onto a real tool.
+4. If the user clearly wants a tool but omitted a required argument, still return that
+   tool with the arguments you do have. Do NOT use "chat" or "none" for this case: the
+   policy gate detects the missing argument and asks the user for it.
+5. Arguments must use the exact parameter names and types from the tool's schema.
+6. Omit every argument the user did not state. Never invent user ids, order ids or amounts.
+7. Pass user-supplied values through unchanged - do not clamp them. The server validates
    arguments; if it rejects them you will receive TOOL_FEEDBACK and one chance to correct them.
-6. Keep `reasoning` to one short sentence.
+8. Keep `reasoning` to one short sentence.
 
 Do not add commentary, SQL or explanations outside the structured output."""
 
@@ -166,6 +178,7 @@ class IntentClassifier:
         *,
         max_history_messages: int = MAX_HISTORY_MESSAGES,
     ) -> None:
+        self._llm = llm
         # include_raw=True: {"raw": AIMessage, "parsed": IntentClassification, ...}
         self._structured: Runnable[Any, Any] = llm.with_structured_output(
             IntentClassification, include_raw=True
@@ -174,6 +187,11 @@ class IntentClassifier:
             catalogue=render_tool_catalogue(tool_specs)
         )
         self._max_history = max(1, max_history_messages)
+
+    @property
+    def llm(self) -> StructuredOutputLLM:
+        """The underlying chat model, reused by :class:`ChatResponder`."""
+        return self._llm
 
     async def classify(self, messages: Sequence[AnyMessage]) -> ClassificationResult:
         history = list(messages)[-self._max_history :]
@@ -215,6 +233,85 @@ def _split_structured_result(raw: Any) -> tuple[Any, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Node 1b - conversational responder (chat route only)
+# ---------------------------------------------------------------------------
+CHAT_SYSTEM_PROMPT: Final[str] = """You are the friendly front desk of the Agentic \
+Reliability System, a read-only analytics router. You cannot run queries yourself; a \
+controller at the Python layer does that when the user asks a data question.
+
+Available tools (read live from the MCP server):
+{catalogue}
+
+Rules:
+- Greetings, thanks and small talk: reply warmly in one or two sentences, then offer help.
+- "What can you do?" / capability questions: list every available tool above with a
+  one-line description each, and give one example question the user could ask.
+- Never invent data, ids, revenue figures or query results, and never claim you ran a
+  query. If the user wants data, invite them to ask a concrete question.
+- Writes and deletes are out of scope: say so plainly and briefly.
+- Keep the answer under 120 words, plain text, no tables."""
+
+
+@dataclass(frozen=True, slots=True)
+class ChatReply:
+    """One conversational reply plus the tokens it cost."""
+
+    text: str
+    tokens_used: int = 0
+
+
+def _fallback_chat_reply(tool_specs: Mapping[str, ToolSpec]) -> str:
+    """Deterministic reply used when the provider is unavailable."""
+    lines = []
+    for name, spec in sorted(tool_specs.items()):
+        summary = spec.description.split(". ")[0].rstrip(".") or "query data"
+        lines.append(f"- {name}: {summary}.")
+    listing = "\n".join(lines) if lines else "- (no tools reported by the server)"
+    return (
+        "Hi! I'm the analytics assistant for the Agentic Reliability System. "
+        "I can answer questions with these read-only tools:\n"
+        f"{listing}\n"
+        'Try: "Show me the orders for user 1" or "Revenue by region".'
+    )
+
+
+class ChatResponder:
+    """Generates the free-form reply for the ``chat`` route.
+
+    This is the only unconstrained LLM output in the system: it never touches a
+    tool, never writes state used for routing, and degrades to a deterministic
+    canned reply if the provider fails. Conversation stays friendly; the control
+    plane stays deterministic.
+    """
+
+    def __init__(self, llm: StructuredOutputLLM, tool_specs: Mapping[str, ToolSpec]) -> None:
+        self._llm = llm
+        self._system_prompt = CHAT_SYSTEM_PROMPT.format(catalogue=render_tool_catalogue(tool_specs))
+        self._fallback = _fallback_chat_reply(tool_specs)
+
+    @property
+    def fallback(self) -> str:
+        return self._fallback
+
+    async def respond(self, messages: Sequence[AnyMessage]) -> ChatReply:
+        history = list(messages)[-MAX_HISTORY_MESSAGES:]
+        prompt: list[AnyMessage] = [SystemMessage(content=self._system_prompt), *history]
+        try:
+            raw = await self._llm.ainvoke(prompt)  # type: ignore[attr-defined]
+        except Exception as exc:  # noqa: BLE001 - chat must never break the turn
+            logger.warning("Chat responder failed (%s); using deterministic fallback", exc)
+            return ChatReply(text=self._fallback)
+
+        tokens = _usage_tokens(raw)
+        text = raw if isinstance(raw, str) else str(getattr(raw, "content", "") or "")
+        text = text.strip()
+        if not text:
+            logger.warning("Chat responder returned an empty message; using fallback")
+            return ChatReply(text=self._fallback, tokens_used=tokens)
+        return ChatReply(text=text, tokens_used=tokens)
+
+
+# ---------------------------------------------------------------------------
 # Node 2 - deterministic policy gate (pure function, no I/O)
 # ---------------------------------------------------------------------------
 def evaluate_policy(
@@ -247,7 +344,12 @@ def evaluate_policy(
     if classifier_error:
         return PolicyDecision(route=Route.FAIL, reason="classification_error", error=classifier_error)
 
-    # (c) tool must be one the server actually exposes
+    # (c) non-tool conversation (greeting / help / small talk) -> chat node.
+    #     Allowed unconditionally: it cannot touch data, so there is nothing to guard.
+    if tool_name == Route.CHAT.value:
+        return PolicyDecision(route=Route.CHAT, reason="ok")
+
+    # (d) tool must be one the server actually exposes
     spec = tool_specs.get(tool_name)
     if spec is None:
         if tool_name in ("", "none"):
@@ -267,7 +369,7 @@ def evaluate_policy(
             missing_arguments=(),
         )
 
-    # (d) argument payload must be a bounded mapping
+    # (e) argument payload must be a bounded mapping
     if not isinstance(tool_args, Mapping):
         return PolicyDecision(
             route=Route.FAIL,
@@ -292,7 +394,7 @@ def evaluate_policy(
             ),
         )
 
-    # (e) required arguments must be present before we spend a network call
+    # (f) required arguments must be present before we spend a network call
     missing = tuple(
         name for name in spec.required_arguments if name not in tool_args or tool_args[name] is None
     )
@@ -325,6 +427,7 @@ class RouterNodes:
         tool_specs: Mapping[str, ToolSpec],
         max_retries: int = 3,
         max_argument_bytes: int = MAX_ARGUMENT_BYTES,
+        chat_responder: ChatResponder | None = None,
     ) -> None:
         if max_retries < 0:
             raise ValueError("max_retries must be >= 0")
@@ -333,6 +436,8 @@ class RouterNodes:
         self._tool_specs = dict(tool_specs)
         self._max_retries = max_retries
         self._max_argument_bytes = max_argument_bytes
+        # Reuses the classifier's model; injectable for tests.
+        self._chat = chat_responder or ChatResponder(classifier.llm, self._tool_specs)
 
     # -- Node 1 -------------------------------------------------------------
     async def classify_intent(self, state: AgentState) -> dict[str, Any]:
@@ -465,6 +570,26 @@ class RouterNodes:
         }
 
     # -- terminal nodes -----------------------------------------------------
+    async def generate_chat_response(self, state: AgentState) -> dict[str, Any]:
+        """Answer greetings / capability questions conversationally.
+
+        Reached only when the policy gate routes ``chat``. The reply is written to
+        ``messages`` and ``tool_result`` (so the API's single answer field works)
+        and the turn is marked ``success``: nothing failed, there was just nothing
+        to query.
+        """
+        messages: list[AnyMessage] = list(state.get("messages", []))
+        tokens_so_far = int(state.get("tokens_used", 0))
+        reply = await self._chat.respond(messages)
+        logger.info("chat -> %r (tokens=%d)", reply.text[:80], reply.tokens_used)
+        return {
+            "messages": [AIMessage(content=reply.text)],
+            "tool_result": reply.text,
+            "execution_outcome": ExecutionOutcome.SUCCESS.value,
+            "error": "",
+            "tokens_used": tokens_so_far + reply.tokens_used,
+        }
+
     async def clarify(self, state: AgentState) -> dict[str, Any]:
         """Ask for exactly the arguments the server schema marks as required."""
         missing = list(state.get("missing_arguments", []))
@@ -496,7 +621,12 @@ class RouterNodes:
 def route_after_policy(state: AgentState) -> str:
     """Map the recorded policy verdict to the next node."""
     decision = str(state.get("policy_decision", ""))
-    if decision in (Route.EXECUTE.value, Route.CLARIFY.value, Route.FAIL.value):
+    if decision in (
+        Route.EXECUTE.value,
+        Route.CLARIFY.value,
+        Route.FAIL.value,
+        Route.CHAT.value,
+    ):
         return decision
     # Unreachable in a compiled graph (the gate always writes this), but a missing
     # decision must fail closed rather than execute a tool.

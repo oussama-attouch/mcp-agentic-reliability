@@ -40,14 +40,28 @@ class ScriptedLLM:
     """Stands in for ``ChatOpenAI``; replays a fixed script of intents/exceptions.
 
     Returns the ``include_raw`` envelope a real provider produces so the token
-    accounting in ``classify_intent`` is exercised by the harness too.
+    accounting in ``classify_intent`` is exercised by the harness too, and also
+    implements plain ``ainvoke`` for the chat responder.
     """
 
     TOKENS_PER_CALL: int = 120
+    CHAT_REPLY: str = (
+        "Hi! I'm the analytics assistant. I can query get_user_orders, "
+        "get_revenue_by_region, get_inventory_status and get_order_details."
+    )
 
-    def __init__(self, script: Sequence[IntentClassification | BaseException]) -> None:
+    def __init__(
+        self,
+        script: Sequence[IntentClassification | BaseException],
+        *,
+        chat_reply: str | None = None,
+        chat_error: BaseException | None = None,
+    ) -> None:
         self._script: deque[IntentClassification | BaseException] = deque(script)
+        self._chat_reply = chat_reply if chat_reply is not None else self.CHAT_REPLY
+        self._chat_error = chat_error
         self.calls = 0
+        self.chat_calls = 0
 
     def with_structured_output(self, schema: type[Any], **kwargs: Any) -> Runnable[Any, Any]:
         async def _ainvoke(_messages: Any) -> Any:
@@ -68,6 +82,16 @@ class ScriptedLLM:
             return {"raw": raw_message, "parsed": item, "parsing_error": None}
 
         return RunnableLambda(_ainvoke)
+
+    async def ainvoke(self, _messages: Any) -> AIMessage:
+        """Plain completion used by ``ChatResponder``."""
+        self.chat_calls += 1
+        if self._chat_error is not None:
+            raise self._chat_error
+        return AIMessage(
+            content=self._chat_reply,
+            usage_metadata={"input_tokens": 60, "output_tokens": 30, "total_tokens": 90},
+        )
 
 
 class CountingClient:
@@ -191,6 +215,20 @@ def check_policy_gate(reporter: Reporter, tool_specs: dict[str, ToolSpec]) -> No
         decision.reason,
     )
 
+    decision = gate(tool_name="chat", tool_args={})
+    reporter.check(
+        "chat intent -> Route.CHAT (never a tool, never a failure)",
+        decision.route is Route.CHAT and decision.reason == "ok",
+        f"{decision.route.value}/{decision.reason}",
+    )
+
+    decision = gate(tool_name="chat", tool_args={"user_id": 1}, retry_count=4)
+    reporter.check(
+        "chat still respects the retry cap first",
+        decision.route is Route.FAIL and decision.reason == "retry_cap",
+        decision.reason,
+    )
+
 
 # ---------------------------------------------------------------------------
 # Graph scenarios (real graph, real MCP client, scripted LLM)
@@ -203,8 +241,9 @@ async def run_scenario(
     *,
     max_retries: int = 3,
     recursion_limit: int = 24,
+    llm: ScriptedLLM | None = None,
 ) -> tuple[dict[str, Any], ScriptedLLM]:
-    llm = ScriptedLLM(script)
+    llm = llm or ScriptedLLM(script)
     nodes = RouterNodes(
         classifier=IntentClassifier(llm, tool_specs),
         client=client,  # type: ignore[arg-type]
@@ -389,6 +428,62 @@ async def main() -> int:
             f"decision={state.get('policy_decision')} tool_calls={counting.calls}",
         )
         reporter.check("refusal lists what is available", "available" in final_answer(state).lower(), final_answer(state)[:90])
+
+        # -- F2. chat route (greeting / capability question) ----------------
+        print("\n-- F2. chat route --")
+        counting = CountingClient(client)
+        state, llm = await run_scenario(
+            counting,
+            tool_specs,
+            [intent("chat", {}, "greeting")],
+            "hi",
+        )
+        answer = final_answer(state)
+        reporter.check(
+            "chat routes through the policy gate to a successful reply",
+            state.get("policy_decision") == "chat"
+            and state.get("execution_outcome") == "success"
+            and bool(answer.strip()),
+            f"decision={state.get('policy_decision')} outcome={state.get('execution_outcome')}",
+        )
+        reporter.check(
+            "chat reply lists the available tools",
+            all(name in answer for name in tool_specs),
+            answer[:110],
+        )
+        reporter.check(
+            "chat never calls a tool and is one LLM turn",
+            counting.calls == 0 and llm.chat_calls == 1 and llm.calls == 1,
+            f"tool_calls={counting.calls} classifier={llm.calls} chat={llm.chat_calls}",
+        )
+        reporter.check(
+            "chat tokens are billed to the budget meter",
+            state.get("tokens_used") == ScriptedLLM.TOKENS_PER_CALL + 90,
+            f"tokens_used={state.get('tokens_used')}",
+        )
+
+        # -- F3. chat responder failure falls back deterministically ---------
+        print("\n-- F3. chat responder failure --")
+        counting = CountingClient(client)
+        failing_llm = ScriptedLLM(
+            [intent("chat", {}, "greeting")], chat_error=RuntimeError("provider down")
+        )
+        state, llm = await run_scenario(
+            counting,
+            tool_specs,
+            [],
+            "hello",
+            llm=failing_llm,
+        )
+        answer = final_answer(state)
+        reporter.check(
+            "provider failure in chat degrades to the deterministic fallback",
+            state.get("policy_decision") == "chat"
+            and state.get("execution_outcome") == "success"
+            and "analytics assistant" in answer
+            and counting.calls == 0,
+            answer[:100],
+        )
 
         # -- G. classifier/provider failure ---------------------------------
         print("\n-- G. classifier failure --")
