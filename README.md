@@ -283,6 +283,24 @@ Secrets live in `router/.env` (local) or the root `.env` (compose). Both are git
 
 ---
 
+## For AI coding agents
+
+This repo ships **Markdown-Driven Development** context for AI assistants (Cursor, Claude Code,
+GitHub Copilot). Read them before changing anything:
+
+| File | Purpose |
+|---|---|
+| [`agentic-docs/spec.md`](agentic-docs/spec.md) | **What** the system is: product goal, threat model, contracts, acceptance criteria |
+| [`agentic-docs/plan.md`](agentic-docs/plan.md) | **How** it was built: architecture, 12 key decisions with rationale, risk register |
+| [`agentic-docs/AGENTS.md`](agentic-docs/AGENTS.md) | **Rules** of engagement: golden rules, style, testing mandate, change recipes |
+| [`agentic-docs/tasks.md`](agentic-docs/tasks.md) | **State**: phase checklist, measurement log, open backlog |
+
+The normative rule for any agent: the model proposes, Python decides — no LLM call inside the
+policy gate, strict Pydantic everywhere, and every router change must pass `verify_router.py`
+plus `evaluation.runner --selftest`.
+
+---
+
 ## License
 
 MIT — see [LICENSE](LICENSE). Built as a portfolio reference implementation; the data is
